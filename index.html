@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#fcfcfb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a19" media="(prefers-color-scheme: dark)">
+<title>Gen 2 AI — Gantt</title>
+<style>
+  :root {
+    --surface-1:#fcfcfb; --page:#f9f9f7;
+    --ink-1:#0b0b0b; --ink-2:#52514e; --ink-3:#898781;
+    --grid:#e1e0d9; --axis:#c3c2b7; --ring:rgba(11,11,11,.10);
+    --s1:#2a78d6; --s2:#1baf7a; --s3:#eda100; --s4:#008300;
+    --s5:#4a3aa7; --s6:#e34948; --s7:#e87ba4; --s8:#eb6834;
+    --good:#0ca30c; --warning:#fab219; --serious:#ec835a; --critical:#d03b3b;
+    --wash:rgba(11,11,11,.045);
+    --sheet:#ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-1:#1a1a19; --page:#0d0d0d;
+      --ink-1:#ffffff; --ink-2:#c3c2b7; --ink-3:#898781;
+      --grid:#2c2c2a; --axis:#383835; --ring:rgba(255,255,255,.10);
+      --s1:#3987e5; --s2:#199e70; --s3:#c98500; --s4:#008300;
+      --s5:#9085e9; --s6:#e66767; --s7:#d55181; --s8:#d95926;
+      --wash:rgba(255,255,255,.06);
+      --sheet:#232322;
+    }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body {
+    margin:0; background:var(--page); color:var(--ink-1);
+    font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    overscroll-behavior:none; touch-action:manipulation;
+    display:flex; flex-direction:column;
+    height:100dvh;
+  }
+  button { font:inherit; color:inherit; background:none; border:none; padding:0; cursor:pointer; }
+
+  /* ---------- top bar ---------- */
+  header {
+    flex:none; display:flex; align-items:center; gap:8px;
+    padding:10px 12px 8px; padding-top:calc(10px + env(safe-area-inset-top));
+    background:var(--page);
+  }
+  header h1 { font-size:16px; font-weight:700; margin:0; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  header h1 small { display:block; font-size:11px; font-weight:400; color:var(--ink-3); }
+  .iconbtn {
+    width:36px; height:36px; border-radius:10px; flex:none;
+    display:grid; place-items:center; border:1px solid var(--ring); background:var(--surface-1);
+    font-size:16px;
+  }
+  .iconbtn:active { background:var(--wash); }
+  .iconbtn.spin svg { animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .zoomseg { display:flex; border:1px solid var(--ring); border-radius:10px; overflow:hidden; background:var(--surface-1); flex:none; }
+  .zoomseg button { padding:8px 10px; font-size:12px; color:var(--ink-3); font-weight:600; }
+  .zoomseg button.on { background:var(--wash); color:var(--ink-1); }
+
+  /* ---------- filter chips ---------- */
+  #chips {
+    flex:none; display:flex; gap:6px; overflow-x:auto; padding:2px 12px 10px;
+    scrollbar-width:none; -webkit-overflow-scrolling:touch;
+  }
+  #chips::-webkit-scrollbar { display:none; }
+  .chip {
+    flex:none; display:flex; align-items:center; gap:6px;
+    padding:6px 10px; border-radius:999px; border:1px solid var(--ring);
+    background:var(--surface-1); font-size:12px; color:var(--ink-2); white-space:nowrap;
+  }
+  .chip.on { border-color:var(--ink-1); color:var(--ink-1); box-shadow:inset 0 0 0 1px var(--ink-1); }
+  .chip .av {
+    width:18px; height:18px; border-radius:50%; flex:none;
+    display:grid; place-items:center; font-size:8.5px; font-weight:700; color:#fff;
+    background:var(--ink-3);
+  }
+  .chip .ov { color:var(--critical); font-weight:700; }
+
+  /* ---------- gantt ---------- */
+  #wrap { flex:1; min-height:0; position:relative; background:var(--surface-1); border-top:1px solid var(--grid); }
+  #scroller { position:absolute; inset:0; overflow:auto; -webkit-overflow-scrolling:touch; }
+  #canvas { position:relative; }
+
+  #ghead { position:sticky; top:0; z-index:30; background:var(--surface-1); box-shadow:0 1px 0 var(--grid); }
+  #ghead .mrow, #ghead .drow { position:relative; height:20px; }
+  #ghead .mseg { position:absolute; top:2px; height:18px; overflow:hidden; border-left:1px solid var(--grid); }
+  #ghead .mseg span { position:sticky; left:122px; display:inline-block; font-size:10px; font-weight:700; color:var(--ink-2); padding:0 6px 0 4px; white-space:nowrap; }
+  #ghead .dlabel { position:absolute; top:0; font-size:10px; color:var(--ink-3); text-align:center; line-height:20px; }
+  #ghead .dlabel.wknd { color:var(--axis); }
+  #ghead .dlabel.today { color:var(--ink-1); font-weight:700; }
+  #ghead .corner { position:sticky; left:0; z-index:31; float:left; width:var(--labelw); height:40px; background:var(--surface-1); box-shadow:1px 0 0 var(--grid); display:flex; align-items:flex-end; padding:0 8px 3px; font-size:10px; color:var(--ink-3); }
+
+  .grow { display:flex; height:var(--rowh); position:relative; }
+  .grow .lbl {
+    position:sticky; left:0; z-index:20; flex:none; width:var(--labelw);
+    background:var(--surface-1); box-shadow:1px 0 0 var(--grid);
+    padding:4px 8px 4px 10px; display:flex; flex-direction:column; justify-content:center; gap:1px;
+  }
+  .grow .lbl .nm {
+    font-size:11px; line-height:1.25; color:var(--ink-1);
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  }
+  .grow.done .lbl .nm { color:var(--ink-3); text-decoration:line-through; }
+  .grow .lbl .sub { font-size:9px; color:var(--ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .grow .lbl .sub b.ovd { color:var(--critical); font-weight:700; }
+  .grow.sel .lbl { background:var(--wash); }
+
+  .grow .track { position:relative; flex:none; border-bottom:1px solid transparent; }
+
+  .ghdr { display:flex; height:34px; position:relative; }
+  .ghdr .lbl {
+    position:sticky; left:0; z-index:21; flex:none; width:100vw; max-width:100%;
+    display:flex; align-items:center; gap:7px; padding:0 12px;
+    background:var(--surface-1); font-size:12px; font-weight:700;
+  }
+  .ghdr .dot { width:9px; height:9px; border-radius:3px; flex:none; }
+  .ghdr .cnt { color:var(--ink-3); font-weight:400; font-size:11px; }
+  .ghdr .tw { margin-left:auto; color:var(--ink-3); font-size:10px; transition:transform .15s; }
+  .ghdr.closed .tw { transform:rotate(-90deg); }
+
+  .bar {
+    position:absolute; top:50%; height:20px; margin-top:-10px; border-radius:4px;
+    min-width:8px; opacity:.92;
+  }
+  .grow.done .bar { opacity:.38; }
+  .bar.ovd { box-shadow:0 0 0 2px var(--critical); }
+  .bar .avb {
+    position:absolute; right:-8px; top:-4px; width:16px; height:16px; border-radius:50%;
+    display:grid; place-items:center; font-size:7.5px; font-weight:700; color:#fff;
+    box-shadow:0 0 0 2px var(--surface-1); background:var(--ink-3);
+  }
+  .grow.sel .bar { opacity:1; box-shadow:0 0 0 2px var(--ink-1); z-index:5; }
+  .grow.sel .bar.ovd { box-shadow:0 0 0 2px var(--ink-1), 0 0 6px var(--critical); }
+  .handle {
+    position:absolute; top:50%; width:34px; height:34px; margin-top:-17px; z-index:6;
+    touch-action:none; display:grid; place-items:center;
+  }
+  .handle::after {
+    content:""; width:14px; height:14px; border-radius:50%;
+    background:var(--surface-1); border:2.5px solid var(--ink-1);
+  }
+  .dragbubble {
+    position:absolute; z-index:40; transform:translate(-50%,-100%); margin-top:-6px;
+    background:var(--ink-1); color:var(--surface-1); font-size:11px; font-weight:600;
+    padding:4px 8px; border-radius:7px; white-space:nowrap; pointer-events:none;
+  }
+
+  .todayline { position:absolute; top:0; bottom:0; width:0; border-left:2px solid var(--ink-1); opacity:.5; z-index:2; pointer-events:none; }
+  .wkshade { position:absolute; top:0; bottom:0; background:var(--wash); pointer-events:none; }
+  .gridv { position:absolute; top:0; bottom:0; width:0; border-left:1px solid var(--grid); pointer-events:none; opacity:.6; }
+
+  /* unscheduled tray */
+  #tray { border-top:1px solid var(--grid); }
+  #trayhead { display:flex; align-items:center; gap:7px; padding:9px 12px; font-size:12px; font-weight:700; position:sticky; left:0; width:100vw; max-width:100%; }
+  #traychips { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 14px; position:sticky; left:0; width:100vw; max-width:100%; }
+  .tchip { max-width:100%; display:flex; align-items:center; gap:6px; border:1px solid var(--ring); background:var(--surface-1); border-radius:9px; padding:6px 9px; font-size:11px; color:var(--ink-2); }
+  .tchip .dot { width:7px; height:7px; border-radius:2px; flex:none; }
+  .tchip span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* ---------- bottom sheet ---------- */
+  #sheet {
+    position:fixed; left:0; right:0; bottom:0; z-index:60;
+    background:var(--sheet); border-radius:16px 16px 0 0;
+    box-shadow:0 -6px 30px rgba(0,0,0,.18), 0 0 0 1px var(--ring);
+    padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+    transform:translateY(110%); transition:transform .2s ease-out;
+  }
+  #sheet.open { transform:translateY(0); }
+  #sheet .grab { width:36px; height:4px; border-radius:2px; background:var(--axis); margin:0 auto 10px; }
+  #sheet h2 { font-size:14px; margin:0 0 2px; line-height:1.3; }
+  #sheet .meta { font-size:11.5px; color:var(--ink-3); margin-bottom:10px; display:flex; flex-wrap:wrap; gap:4px 10px; }
+  #sheet .meta .ovd { color:var(--critical); font-weight:700; }
+  #sheet .rowbtns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  #sheet select {
+    font:inherit; font-size:12.5px; color:var(--ink-1); background:var(--surface-1);
+    border:1px solid var(--ring); border-radius:9px; padding:8px 10px; max-width:46vw;
+  }
+  .sbtn {
+    padding:8px 12px; border-radius:9px; border:1px solid var(--ring); background:var(--surface-1);
+    font-size:12.5px; font-weight:600;
+  }
+  .sbtn:active { background:var(--wash); }
+  .sbtn.primary { background:var(--ink-1); color:var(--surface-1); border-color:var(--ink-1); }
+  #sheet .hint { font-size:10.5px; color:var(--ink-3); margin-top:10px; }
+
+  /* toast */
+  #toast {
+    position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); z-index:80;
+    transform:translate(-50%, 200%); transition:transform .2s;
+    background:var(--ink-1); color:var(--surface-1); font-size:12.5px; font-weight:600;
+    padding:10px 14px; border-radius:11px; display:flex; gap:14px; align-items:center;
+    max-width:88vw;
+  }
+  #toast.show { transform:translate(-50%, 0); }
+  #toast button { color:inherit; text-decoration:underline; font-weight:700; flex:none; }
+  #toast.err { background:var(--critical); color:#fff; }
+
+  /* ---------- setup screen ---------- */
+  #setup {
+    position:fixed; inset:0; z-index:100; background:var(--page);
+    display:flex; align-items:center; justify-content:center; padding:24px;
+  }
+  #setup .card { width:100%; max-width:380px; background:var(--surface-1); border:1px solid var(--ring); border-radius:16px; padding:22px; }
+  #setup h1 { font-size:18px; margin:0 0 4px; }
+  #setup p { font-size:12.5px; color:var(--ink-2); margin:8px 0; }
+  #setup ol { font-size:12.5px; color:var(--ink-2); padding-left:18px; margin:8px 0 14px; }
+  #setup ol li { margin:3px 0; }
+  #setup input {
+    width:100%; font:inherit; font-size:13px; padding:11px 12px; border-radius:10px;
+    border:1px solid var(--axis); background:var(--page); color:var(--ink-1); margin-bottom:10px;
+  }
+  #setup .err { color:var(--critical); font-size:12px; font-weight:600; min-height:16px; margin:0 0 6px; }
+  #setup .go { width:100%; padding:12px; border-radius:10px; background:var(--ink-1); color:var(--surface-1); font-weight:700; font-size:14px; }
+  #setup .demo { width:100%; text-align:center; margin-top:12px; font-size:12px; color:var(--ink-3); text-decoration:underline; }
+
+  #loading { position:absolute; inset:0; display:grid; place-items:center; color:var(--ink-3); font-size:13px; background:var(--surface-1); z-index:50; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Gen 2 AI<small id="subtitle">ClickUp · live</small></h1>
+  <div class="zoomseg" id="zoomseg">
+    <button data-z="d">Day</button><button data-z="w">Week</button><button data-z="m">Month</button>
+  </div>
+  <button class="iconbtn" id="refreshbtn" aria-label="Refresh">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+      <path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/>
+    </svg>
+  </button>
+  <button class="iconbtn" id="gearbtn" aria-label="Settings">⚙︎</button>
+</header>
+
+<div id="chips"></div>
+
+<div id="wrap">
+  <div id="scroller"><div id="canvas"></div></div>
+  <div id="loading">Loading tasks…</div>
+</div>
+
+<div id="sheet">
+  <div class="grab"></div>
+  <h2 id="sh-name"></h2>
+  <div class="meta" id="sh-meta"></div>
+  <div class="rowbtns">
+    <select id="sh-status" aria-label="Status"></select>
+    <button class="sbtn" id="sh-schedule">Schedule today</button>
+    <button class="sbtn" id="sh-open">Open in ClickUp ↗</button>
+    <button class="sbtn" id="sh-close">Close</button>
+  </div>
+  <div class="hint" id="sh-hint">Drag the bar to move it · drag the round handles to change start / due date. Changes save to ClickUp instantly.</div>
+</div>
+
+<div id="toast"><span id="toastmsg"></span><button id="toastact" class="hidden"></button></div>
+
+<div id="setup" class="hidden">
+  <div class="card">
+    <h1>Connect ClickUp</h1>
+    <p>This board reads and updates the <b>Gen 2 AI Testing</b> space using your personal API token. It's stored only on this device.</p>
+    <ol>
+      <li>Open ClickUp → your avatar → <b>Settings</b></li>
+      <li><b>Apps</b> → <b>API Token</b> → Generate / Copy</li>
+      <li>Paste it below (starts with <code>pk_</code>)</li>
+    </ol>
+    <input id="tokeninput" type="password" placeholder="pk_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="err" id="tokenerr"></div>
+    <button class="go" id="tokengo">Connect</button>
+    <button class="demo" id="demobtn">Preview with demo data</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============================== config ============================== */
+const SPACE_ID = '90166789623';                 // ClickUp space: Gen 2 AI Testing
+const API = 'https://api.clickup.com/api/v2';
+const DAY = 86400000;
+const SLOT_VARS = ['--s1','--s2','--s3','--s4','--s5','--s6','--s7','--s8'];
+// Fixed slot per list id (categorical color follows the entity, never its rank)
+const LIST_SLOTS = {
+  '901614484744': 0,  // General Task List  — blue
+  '901614976276': 1,  // Dispo              — aqua
+  '901614976278': 2,  // Co-Pilot           — yellow
+  '901614976285': 3,  // Comp AI            — green
+  '901614978090': 4,  // Voice AI           — violet
+  '901615035746': 5,  // Convo AI (SMS)     — red
+  '901615037416': 6,  // Autonomous         — magenta
+};
+const ZOOMS = { d:44, w:20, m:8 };
+
+/* ============================== state ============================== */
+let token       = localStorage.getItem('cu_token') || '';
+let demo        = false;
+let zoom        = localStorage.getItem('cu_zoom') || 'w';
+let hideDone    = localStorage.getItem('cu_hidedone') !== '0';
+let pickedPeople = new Set(JSON.parse(localStorage.getItem('cu_people') || '[]'));
+let closedGroups = new Set(JSON.parse(localStorage.getItem('cu_closed') || '[]'));
+let lists = [];          // [{id,name,statuses:[…]}]
+let tasks = [];          // normalized
+let range = null;        // {start: dayMs, days: n}
+let selectedId = null;
+let drag = null;
+let saving = 0;
+let firstRender = true;
+
+const $ = id => document.getElementById(id);
+const scroller = $('scroller'), canvas = $('canvas');
+
+/* ============================== helpers ============================== */
+const dayFloor = ms => { const d = new Date(+ms); d.setHours(0,0,0,0); return d.getTime(); };
+const today0 = () => dayFloor(Date.now());
+const dayIdx = ms => Math.round((dayFloor(ms) - range.start) / DAY);
+const fmt = ms => new Date(+ms).toLocaleDateString(undefined, { month:'short', day:'numeric' });
+const initials = u => (u.initials || (u.username||'?').split(/\s+/).map(w=>w[0]).join('').slice(0,2)).toUpperCase();
+const isDone = t => t.statusType === 'done' || t.statusType === 'closed';
+const isOverdue = t => !isDone(t) && t.due && dayFloor(t.due) < today0();
+const slotColor = listId => {
+  if (!(listId in LIST_SLOTS)) LIST_SLOTS[listId] = Object.keys(LIST_SLOTS).length % SLOT_VARS.length;
+  return `var(${SLOT_VARS[LIST_SLOTS[listId]]})`;
+};
+
+function toast(msg, { undo, err } = {}) {
+  const t = $('toast'); $('toastmsg').textContent = msg;
+  t.classList.toggle('err', !!err);
+  const act = $('toastact');
+  clearTimeout(toast._t);
+  if (undo) { act.textContent = 'Undo'; act.classList.remove('hidden'); act.onclick = () => { hideToast(); undo(); }; }
+  else act.classList.add('hidden');
+  t.classList.add('show');
+  toast._t = setTimeout(hideToast, undo ? 6000 : 2600);
+}
+function hideToast(){ $('toast').classList.remove('show'); }
+
+/* ============================== api ============================== */
+async function cu(path, opts = {}) {
+  if (demo) return demoApi(path, opts);
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: { Authorization: token, 'Content-Type': 'application/json', ...(opts.headers||{}) },
+  });
+  if (res.status === 401) { logout('Token rejected — paste a fresh API token.'); throw new Error('401'); }
+  if (!res.ok) throw new Error('ClickUp error ' + res.status);
+  return res.status === 204 ? null : res.json();
+}
+
+async function loadAll() {
+  const [folderless, folders] = await Promise.all([
+    cu(`/space/${SPACE_ID}/list?archived=false`),
+    cu(`/space/${SPACE_ID}/folder?archived=false`),
+  ]);
+  lists = [...(folderless.lists||[]), ...(folders.folders||[]).flatMap(f => f.lists||[])];
+  const perList = await Promise.all(lists.map(async l => {
+    const out = []; let page = 0;
+    while (true) {
+      const r = await cu(`/list/${l.id}/task?archived=false&include_closed=true&subtasks=false&page=${page}`);
+      out.push(...(r.tasks||[]));
+      if (!r.tasks || r.tasks.length < 100) break;
+      page++;
+    }
+    return out;
+  }));
+  tasks = perList.flat().map(normalize);
+}
+
+function normalize(t) {
+  return {
+    id: t.id, name: t.name, url: t.url,
+    listId: t.list?.id, listName: t.list?.name || lists.find(l => l.id === t.list?.id)?.name || '',
+    status: t.status?.status || '', statusType: t.status?.type || 'open',
+    priority: t.priority?.priority || null,
+    assignees: (t.assignees||[]).map(a => ({ id:a.id, username:a.username, initials:a.initials, color:a.color })),
+    start: t.start_date ? +t.start_date : null,
+    due: t.due_date ? +t.due_date : null,
+  };
+}
+
+/* ============================== filtering + range ============================== */
+function visibleTasks() {
+  return tasks.filter(t => {
+    if (hideDone && isDone(t)) return false;
+    if (pickedPeople.size && !t.assignees.some(a => pickedPeople.has(String(a.id)))) return false;
+    return true;
+  });
+}
+
+function buildRange(vis) {
+  let lo = today0() - 7*DAY, hi = today0() + 30*DAY;
+  for (const t of vis) {
+    if (t.due)  { lo = Math.min(lo, dayFloor(t.start ?? t.due)); hi = Math.max(hi, dayFloor(t.due)); }
+  }
+  lo -= 3*DAY; hi += 10*DAY;
+  range = { start: lo, days: Math.round((hi - lo)/DAY) + 1 };
+}
+
+/* ============================== render ============================== */
+const LABELW = 122;
+
+function render() {
+  const dw = ZOOMS[zoom];
+  const vis = visibleTasks();
+  buildRange(vis);
+  const chartW = range.days * dw;
+  document.documentElement.style.setProperty('--labelw', LABELW+'px');
+  document.documentElement.style.setProperty('--rowh', '48px');
+
+  const scheduled = vis.filter(t => t.due);
+  const unscheduled = vis.filter(t => !t.due);
+  const byList = new Map();
+  for (const l of lists) byList.set(l.id, []);
+  for (const t of scheduled) (byList.get(t.listId) || byList.set(t.listId,[]).get(t.listId)).push(t);
+  for (const arr of byList.values()) arr.sort((a,b) => (a.start??a.due)-(b.start??b.due) || a.due-b.due);
+
+  const frag = document.createDocumentFragment();
+  frag.appendChild(renderHeader(dw, chartW));
+
+  for (const l of lists) {
+    const arr = byList.get(l.id) || [];
+    if (!arr.length) continue;
+    const closed = closedGroups.has(l.id);
+    const gh = document.createElement('div');
+    gh.className = 'ghdr' + (closed ? ' closed' : '');
+    gh.style.width = (LABELW + chartW) + 'px';
+    gh.innerHTML = `<div class="lbl"><span class="dot" style="background:${slotColor(l.id)}"></span>
+        <span>${esc(l.name)}</span><span class="cnt">${arr.length}</span><span class="tw">▾</span></div>`;
+    gh.onclick = () => { closed ? closedGroups.delete(l.id) : closedGroups.add(l.id);
+      localStorage.setItem('cu_closed', JSON.stringify([...closedGroups])); render(); };
+    frag.appendChild(gh);
+    if (closed) continue;
+    for (const t of arr) frag.appendChild(renderRow(t, dw, chartW));
+  }
+
+  // unscheduled tray
+  if (unscheduled.length) {
+    const tray = document.createElement('div');
+    tray.id = 'tray'; tray.style.width = (LABELW + chartW) + 'px';
+    tray.innerHTML = `<div id="trayhead">No dates yet <span class="cnt" style="color:var(--ink-3);font-weight:400">${unscheduled.length} — tap one to schedule it</span></div>`;
+    const chips = document.createElement('div'); chips.id = 'traychips';
+    for (const t of unscheduled) {
+      const c = document.createElement('button');
+      c.className = 'tchip';
+      c.innerHTML = `<span class="dot" style="background:${slotColor(t.listId)}"></span><span>${esc(t.name)}</span>`;
+      c.onclick = () => openSheet(t.id);
+      chips.appendChild(c);
+    }
+    tray.appendChild(chips);
+    frag.appendChild(tray);
+  }
+
+  canvas.replaceChildren(frag);
+  canvas.style.width = (LABELW + chartW) + 'px';
+
+  renderChips();
+  $('subtitle').textContent = demo ? 'demo data — not connected' :
+    `ClickUp · ${scheduled.length + unscheduled.length} open tasks · updated ${new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}`;
+
+  if (firstRender) {
+    firstRender = false;
+    scroller.scrollLeft = Math.max(0, dayIdx(Date.now())*dw - Math.min(scroller.clientWidth*.33, 260) + 0);
+  }
+}
+
+function renderHeader(dw, chartW) {
+  const head = document.createElement('div');
+  head.id = 'ghead'; head.style.width = (LABELW + chartW) + 'px';
+  const corner = document.createElement('div'); corner.className = 'corner'; corner.textContent = 'Task';
+  head.appendChild(corner);
+  const mrow = document.createElement('div'); mrow.className = 'mrow';
+  const drow = document.createElement('div'); drow.className = 'drow';
+  mrow.style.marginLeft = drow.style.marginLeft = LABELW + 'px';
+  mrow.style.width = drow.style.width = chartW + 'px';
+  let curMonth = -1, seg = null;
+  for (let i = 0; i < range.days; i++) {
+    const d = new Date(range.start + i*DAY + DAY/2);
+    if (d.getMonth() !== curMonth) {
+      curMonth = d.getMonth();
+      seg = document.createElement('div'); seg.className = 'mseg';
+      seg.style.left = i*dw + 'px'; seg.dataset.i0 = i;
+      const sp = document.createElement('span');
+      sp.textContent = d.toLocaleDateString(undefined, { month:'short', year: d.getMonth()===0?'numeric':undefined });
+      seg.appendChild(sp);
+      mrow.appendChild(seg);
+    }
+    seg.style.width = ((i - (+seg.dataset.i0) + 1) * dw) + 'px';
+    const showEvery = dw >= 18 ? 1 : 7;
+    const isMon = d.getDay() === 1;
+    if ((showEvery === 1) || (showEvery === 7 && isMon)) {
+      const el = document.createElement('div'); el.className = 'dlabel';
+      el.style.left = i*dw + 'px'; el.style.width = dw >= 18 ? dw+'px' : '20px';
+      el.textContent = d.getDate();
+      if (d.getDay()===0 || d.getDay()===6) el.classList.add('wknd');
+      if (dayFloor(d.getTime()) === today0()) el.classList.add('today');
+      drow.appendChild(el);
+    }
+  }
+  head.appendChild(mrow); head.appendChild(drow);
+  return head;
+}
+
+function renderRow(t, dw, chartW) {
+  const row = document.createElement('div');
+  row.className = 'grow' + (isDone(t) ? ' done' : '') + (t.id === selectedId ? ' sel' : '');
+  row.dataset.id = t.id;
+  row.style.width = (LABELW + chartW) + 'px';
+
+  const lbl = document.createElement('div'); lbl.className = 'lbl';
+  const who = t.assignees.map(a => initials(a)).join(' ');
+  const ovd = isOverdue(t);
+  lbl.innerHTML = `<div class="nm">${esc(t.name)}</div>
+    <div class="sub">${ovd ? '<b class="ovd">overdue · </b>' : ''}${esc(t.status)}${who ? ' · '+esc(who) : ''}</div>`;
+  lbl.onclick = () => openSheet(t.id);
+  row.appendChild(lbl);
+
+  const track = document.createElement('div'); track.className = 'track'; track.style.width = chartW + 'px';
+  addTrackDecor(track, dw);
+  const s = dayIdx(t.start ?? t.due), e = dayIdx(t.due);
+  const bar = document.createElement('div');
+  bar.className = 'bar' + (ovd ? ' ovd' : '');
+  bar.style.left = s*dw + 'px';
+  bar.style.width = Math.max(8, (e - s + 1)*dw - 2) + 'px';
+  bar.style.background = slotColor(t.listId);
+  const a = t.assignees[0];
+  if (a) { const av = document.createElement('span'); av.className = 'avb';
+    if (a.color) av.style.background = a.color; av.textContent = initials(a); bar.appendChild(av); }
+  bar.addEventListener('pointerdown', ev => onBarDown(ev, t, 'move'));
+  bar.onclick = ev => { if (drag && drag.moved) return; ev.stopPropagation(); openSheet(t.id); };
+  track.appendChild(bar);
+
+  if (t.id === selectedId) {
+    for (const mode of ['l','r']) {
+      const h = document.createElement('div'); h.className = 'handle';
+      h.style.left = (mode==='l' ? s*dw - 17 : (e+1)*dw - 17 - 2) + 'px';
+      h.addEventListener('pointerdown', ev => onBarDown(ev, t, mode));
+      track.appendChild(h);
+    }
+  }
+  row.appendChild(track);
+  return row;
+}
+
+function addTrackDecor(track, dw) {
+  // weekend shading + today line + weekly grid, cheap: one row at a time
+  for (let i = 0; i < range.days; i++) {
+    const d = new Date(range.start + i*DAY + DAY/2);
+    if (dw >= 18 && (d.getDay()===0 || d.getDay()===6)) {
+      const w = document.createElement('div'); w.className = 'wkshade';
+      w.style.left = i*dw+'px'; w.style.width = dw+'px';
+      track.appendChild(w);
+    }
+    if (d.getDay() === 1) {
+      const g = document.createElement('div'); g.className = 'gridv'; g.style.left = i*dw+'px';
+      track.appendChild(g);
+    }
+  }
+  const tl = document.createElement('div'); tl.className = 'todayline';
+  tl.style.left = (dayIdx(Date.now())*dw) + 'px';
+  track.appendChild(tl);
+}
+
+/* ============================== chips ============================== */
+function renderChips() {
+  const box = $('chips');
+  const people = new Map();
+  for (const t of tasks) for (const a of t.assignees) {
+    const k = String(a.id);
+    if (!people.has(k)) people.set(k, { ...a, open:0, ovd:0 });
+    const p = people.get(k);
+    if (!isDone(t)) { p.open++; if (isOverdue(t)) p.ovd++; }
+  }
+  const frag = document.createDocumentFragment();
+
+  const doneChip = document.createElement('button');
+  doneChip.className = 'chip' + (hideDone ? '' : ' on');
+  doneChip.textContent = hideDone ? 'Show done' : 'Hide done';
+  doneChip.onclick = () => { hideDone = !hideDone; localStorage.setItem('cu_hidedone', hideDone?'1':'0'); render(); };
+  frag.appendChild(doneChip);
+
+  [...people.values()].sort((a,b) => b.open - a.open).forEach(p => {
+    const k = String(p.id);
+    const c = document.createElement('button');
+    c.className = 'chip' + (pickedPeople.has(k) ? ' on' : '');
+    c.innerHTML = `<span class="av"${p.color?` style="background:${p.color}"`:''}>${initials(p)}</span>
+      <span>${esc((p.username||'').split(' ')[0])}</span><span>${p.open}</span>${p.ovd?`<span class="ov">${p.ovd}!</span>`:''}`;
+    c.onclick = () => {
+      pickedPeople.has(k) ? pickedPeople.delete(k) : pickedPeople.add(k);
+      localStorage.setItem('cu_people', JSON.stringify([...pickedPeople])); render();
+    };
+    frag.appendChild(c);
+  });
+  box.replaceChildren(frag);
+}
+
+/* ============================== drag ============================== */
+function onBarDown(ev, t, mode) {
+  if (t.id !== selectedId) return;            // select first, then drag — keeps scrolling easy
+  ev.preventDefault(); ev.stopPropagation();
+  const dw = ZOOMS[zoom];
+  drag = { t, mode, x0: ev.clientX, days: 0, moved:false,
+           s0: dayIdx(t.start ?? t.due), e0: dayIdx(t.due) };
+  const row = canvas.querySelector(`.grow[data-id="${t.id}"]`);
+  drag.bar = row.querySelector('.bar');
+  drag.handles = [...row.querySelectorAll('.handle')];
+  drag.bar.style.touchAction = 'none';
+  ev.target.setPointerCapture?.(ev.pointerId);
+  const move = e => onBarMove(e, dw);
+  const up = e => { onBarUp(); ev.target.removeEventListener('pointermove', move);
+                    ev.target.removeEventListener('pointerup', up); ev.target.removeEventListener('pointercancel', up); };
+  ev.target.addEventListener('pointermove', move);
+  ev.target.addEventListener('pointerup', up);
+  ev.target.addEventListener('pointercancel', up);
+}
+
+function onBarMove(e, dw) {
+  if (!drag) return;
+  const days = Math.round((e.clientX - drag.x0) / dw);
+  if (days === drag.days && drag.moved) return;
+  drag.days = days; drag.moved = drag.moved || days !== 0;
+  let s = drag.s0, en = drag.e0;
+  if (drag.mode === 'move') { s += days; en += days; }
+  else if (drag.mode === 'l') s = Math.min(drag.s0 + days, en);
+  else en = Math.max(drag.e0 + days, s);
+  drag.s = s; drag.e = en;
+  drag.bar.style.left = s*dw + 'px';
+  drag.bar.style.width = Math.max(8, (en - s + 1)*dw - 2) + 'px';
+  if (drag.handles.length === 2) {
+    drag.handles[0].style.left = s*dw - 17 + 'px';
+    drag.handles[1].style.left = (en+1)*dw - 19 + 'px';
+  }
+  if (!drag.bub) { drag.bub = document.createElement('div'); drag.bub.className = 'dragbubble'; drag.bar.parentElement.appendChild(drag.bub); }
+  drag.bub.style.left = (s*dw + ((en-s+1)*dw)/2) + 'px';
+  drag.bub.style.top = '8px';
+  drag.bub.textContent = fmt(range.start + s*DAY) + ' → ' + fmt(range.start + en*DAY);
+}
+
+function onBarUp() {
+  if (!drag) return;
+  const d = drag; drag = null;
+  d.bub?.remove();
+  if (!d.moved || (d.s === d.s0 && d.e === d.e0) || d.s == null) { render(); return; }
+  const t = d.t;
+  const prev = { start: t.start, due: t.due };
+  const dueShift = (d.e - d.e0) * DAY;
+  const newDue = t.due + dueShift;
+  let newStart;
+  if (d.mode === 'move') newStart = t.start != null ? t.start + dueShift : null;
+  else {
+    const span = d.e - d.s;                    // days between start & due
+    newStart = span === 0 ? null : newDue - span*DAY;  // collapse to milestone if same day
+    if (t.start != null && span > 0) newStart = t.start + (d.s - d.s0)*DAY;
+  }
+  applyDates(t, newStart, newDue, prev);
+}
+
+async function applyDates(t, start, due, prev) {
+  t.start = start; t.due = due;
+  render();
+  const body = { due_date: due, start_date: start };
+  try {
+    saving++; setSpin(true);
+    await cu('/task/' + t.id, { method:'PUT', body: JSON.stringify(body) });
+    toast(`Saved: ${fmt(start ?? due)} → ${fmt(due)}`, { undo: () => {
+      t.start = prev.start; t.due = prev.due; render();
+      cu('/task/' + t.id, { method:'PUT', body: JSON.stringify({ due_date: prev.due, start_date: prev.start }) })
+        .catch(() => toast('Undo failed', { err:true }));
+    }});
+  } catch (e) {
+    t.start = prev.start; t.due = prev.due; render();
+    toast('Could not save — check connection', { err:true });
+  } finally { saving--; setSpin(false); }
+}
+
+/* ============================== sheet ============================== */
+function openSheet(id) {
+  selectedId = id;
+  const t = tasks.find(x => x.id === id);
+  if (!t) return;
+  $('sh-name').textContent = t.name;
+  const bits = [];
+  bits.push(`<span style="color:${slotColor(t.listId)};font-weight:700">●</span> ${esc(t.listName||'')}`);
+  if (t.due) bits.push(`${t.start ? fmt(t.start)+' → ' : ''}${fmt(t.due)}${isOverdue(t) ? ' <span class="ovd">overdue</span>' : ''}`);
+  else bits.push('no dates');
+  if (t.priority) bits.push(esc(t.priority));
+  if (t.assignees.length) bits.push(esc(t.assignees.map(a=>a.username).join(', ')));
+  $('sh-meta').innerHTML = bits.join(' · ');
+
+  const sel = $('sh-status');
+  const list = lists.find(l => l.id === t.listId);
+  sel.replaceChildren();
+  const sts = (list?.statuses || []).map(s => s.status);
+  if (!sts.includes(t.status)) sts.unshift(t.status);
+  for (const s of sts) {
+    const o = document.createElement('option'); o.value = o.textContent = s; o.selected = s === t.status;
+    sel.appendChild(o);
+  }
+  sel.onchange = async () => {
+    const prevStatus = t.status;
+    t.status = sel.value; render();
+    try { saving++; setSpin(true);
+      await cu('/task/'+t.id, { method:'PUT', body: JSON.stringify({ status: sel.value }) });
+      const st = (list?.statuses||[]).find(s=>s.status===sel.value);
+      t.statusType = st?.type || t.statusType;
+      toast('Status → ' + sel.value); render();
+    } catch { t.status = prevStatus; render(); toast('Could not save status', { err:true }); }
+    finally { saving--; setSpin(false); }
+  };
+
+  $('sh-schedule').classList.toggle('hidden', !!t.due);
+  $('sh-schedule').onclick = () => {
+    const noon = new Date(); noon.setHours(12,0,0,0);
+    const prev = { start:t.start, due:t.due };
+    t.due = noon.getTime();
+    render(); openSheet(t.id);
+    (async () => {
+      try { saving++; setSpin(true);
+        await cu('/task/'+t.id, { method:'PUT', body: JSON.stringify({ due_date: t.due, due_date_time: false }) });
+        toast('Scheduled today — drag to adjust', { undo: () => { t.due = prev.due; render();
+          cu('/task/'+t.id, { method:'PUT', body: JSON.stringify({ due_date: null }) }).catch(()=>{}); } });
+      } catch { t.due = prev.due; render(); toast('Could not schedule', { err:true }); }
+      finally { saving--; setSpin(false); }
+    })();
+  };
+  $('sh-open').onclick = () => window.open(t.url, '_blank');
+  $('sh-hint').textContent = t.due
+    ? 'Drag the bar to move it · drag the round handles to change start / due date. Saves to ClickUp instantly.'
+    : 'No dates yet — “Schedule today” drops it on the chart, then drag it where it belongs.';
+  $('sheet').classList.add('open');
+  render();
+}
+function closeSheet() { $('sheet').classList.remove('open'); selectedId = null; render(); }
+$('sh-close').onclick = closeSheet;
+scroller.addEventListener('click', e => { if (e.target === canvas || e.target === scroller || e.target.classList.contains('track')) closeSheet(); });
+
+/* ============================== refresh / boot ============================== */
+function setSpin(on) { $('refreshbtn').classList.toggle('spin', on || saving > 0); }
+
+async function refresh(manual) {
+  if (drag) return;
+  try {
+    setSpin(true);
+    await loadAll();
+    render();
+    if (manual) toast('Up to date');
+  } catch (e) {
+    if (e.message !== '401') toast('Refresh failed — offline?', { err:true });
+  } finally { setSpin(false); }
+}
+
+$('refreshbtn').onclick = () => refresh(true);
+$('gearbtn').onclick = () => { if (confirm(demo ? 'Exit demo and connect your ClickUp?' : 'Disconnect this device from ClickUp?')) logout(); };
+$('zoomseg').querySelectorAll('button').forEach(b => {
+  b.classList.toggle('on', b.dataset.z === zoom);
+  b.onclick = () => {
+    zoom = b.dataset.z; localStorage.setItem('cu_zoom', zoom);
+    $('zoomseg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    firstRender = true; render();
+  };
+});
+
+function logout(msg) {
+  localStorage.removeItem('cu_token'); token = ''; demo = false;
+  $('tokenerr').textContent = msg || '';
+  $('setup').classList.remove('hidden');
+  $('loading').classList.remove('hidden');
+}
+
+$('tokengo').onclick = async () => {
+  const v = $('tokeninput').value.trim();
+  if (!v) { $('tokenerr').textContent = 'Paste your API token first.'; return; }
+  $('tokengo').textContent = 'Checking…';
+  try {
+    const r = await fetch(API + '/user', { headers: { Authorization: v } });
+    if (!r.ok) throw 0;
+    token = v; localStorage.setItem('cu_token', v); demo = false;
+    $('setup').classList.add('hidden');
+    boot();
+  } catch { $('tokenerr').textContent = 'That token didn’t work — check it and try again.'; }
+  finally { $('tokengo').textContent = 'Connect'; }
+};
+$('demobtn').onclick = () => { demo = true; $('setup').classList.add('hidden'); boot(); };
+
+async function boot() {
+  $('loading').classList.remove('hidden');
+  try {
+    await loadAll();
+    $('loading').classList.add('hidden');
+    firstRender = true;
+    render();
+  } catch (e) {
+    if (e.message !== '401') { $('loading').textContent = 'Could not load — pull to retry or tap ↻'; }
+  }
+}
+
+setInterval(() => { if (!document.hidden && !drag && !demo && token) refresh(false); }, 120000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && token && !demo) refresh(false); });
+
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+/* ============================== demo data ============================== */
+function demoApi(path, opts) {
+  if (path.startsWith('/space') && path.includes('/list')) return Promise.resolve({ lists: DEMO_LISTS });
+  if (path.startsWith('/space') && path.includes('/folder')) return Promise.resolve({ folders: [] });
+  const m = path.match(/^\/list\/(\w+)\/task/);
+  if (m) return Promise.resolve({ tasks: DEMO_TASKS.filter(t => t.list.id === m[1]) });
+  if (path.startsWith('/task/') && opts.method === 'PUT') return new Promise(r => setTimeout(() => r({}), 250));
+  return Promise.resolve({});
+}
+const DEMO_STATUSES = [
+  { status:'backlog', type:'open' }, { status:'to do', type:'open' },
+  { status:'in progress', type:'custom' }, { status:'done', type:'done' },
+];
+const DEMO_LISTS = [
+  { id:'901614484744', name:'General Task List', statuses: DEMO_STATUSES },
+  { id:'901614978090', name:'Voice AI', statuses: DEMO_STATUSES },
+  { id:'901615035746', name:'Convo AI (SMS)', statuses: DEMO_STATUSES },
+  { id:'901614976285', name:'Comp AI', statuses: DEMO_STATUSES },
+];
+const DEMO_PEOPLE = [
+  { id:1, username:'Avery Kim', initials:'AK', color:'#455963' },
+  { id:2, username:'Sam Rivera', initials:'SR', color:'#802e6a' },
+  { id:3, username:'Jordan Lee', initials:'JL', color:'#2e8062' },
+];
+const DEMO_TASKS = (() => {
+  const t0 = Date.now(); const d = n => String(t0 + n*DAY);
+  const mk = (id, name, list, st, a, sd, dd, pr) => ({
+    id, name, url:'https://app.clickup.com', list:{ id:list, name:'' },
+    status:{ status:st, type: st==='done'?'done':'open' },
+    priority: pr ? { priority: pr } : null,
+    assignees: a.map(i => DEMO_PEOPLE[i]),
+    start_date: sd == null ? null : d(sd), due_date: dd == null ? null : d(dd),
+  });
+  return [
+    mk('t1','Ship v2.2 update','901614978090','in progress',[0], -2, 4,'urgent'),
+    mk('t2','Regression test suite pass','901614978090','to do',[1], 3, 6),
+    mk('t3','Fix returning-caller bridge','901614978090','in progress',[0], -1, 1,'high'),
+    mk('t4','Prod push — weekly update','901615035746','to do',[2], 5, 5,'high'),
+    mk('t5','Appointment double-booking fix','901615035746','in progress',[1], -4, -1,'urgent'),
+    mk('t6','SMS v1.2 prompt update','901615035746','backlog',[2], 8, 14),
+    mk('t7','Comp AI launch','901614976285','to do',[0], 10, 24,'urgent'),
+    mk('t8','MLS compliance approval','901614976285','to do',[1], null, 12),
+    mk('t9','Internal AI dashboard','901614484744','to do',[2], null, null),
+    mk('t10','Record feature demo videos','901614484744','to do',[0], null, null,'high'),
+    mk('t11','QA call review — last week','901614978090','done',[1], -7, -3),
+  ];
+})();
+
+/* ============================== start ============================== */
+if (token) { $('setup').classList.add('hidden'); boot(); }
+else if (new URLSearchParams(location.search).has('demo')) { demo = true; $('setup').classList.add('hidden'); boot(); }
+else logout();
+</script>
+</body>
+</html>
